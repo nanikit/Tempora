@@ -1,5 +1,7 @@
 [tools]
 deno = "2.9.9"
+jactionlint = "2.7.2"
+shellcheck = "0.11.0"
 # Godot .NET(mono) build for running gdUnit4 C# tests.
 # aqua-registry's godot package has no mono variant, so pull the release zip directly.
 # Windows-only asset; adjust the URL for other platforms if needed.
@@ -34,8 +36,12 @@ description = "Push main and release to publish prepared artifacts"
 run = 'deno run --allow-run=git scripts/release.ts'
 
 [tasks."test:scripts"]
-description = "Check and test automation scripts"
-run = ["deno task check", "deno task test"]
+description = "Lint GitHub Actions workflows and test automation scripts"
+run = [
+  "jactionlint -c .github/jactionlint.yaml .github/workflows/test.yml .github/workflows/release.yml",
+  "deno task check",
+  "deno task test",
+]
 
 [tasks.export]
 # Export may finish while the Godot console wrapper keeps waiting for the .NET build server.
