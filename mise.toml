@@ -1,5 +1,5 @@
 [tools]
-deno = "2.9.8"
+deno = "2.9.9"
 # Godot .NET(mono) build for running gdUnit4 C# tests.
 # aqua-registry's godot package has no mono variant, so pull the release zip directly.
 # Windows-only asset; adjust the URL for other platforms if needed.
