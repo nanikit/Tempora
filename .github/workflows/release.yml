@@ -20,6 +20,7 @@ jobs:
     name: Resolve release request
     if: github.event_name == 'workflow_run' || github.ref_name == 'release'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
@@ -32,10 +33,10 @@ jobs:
       artifact-ids: ${{ steps.plan.outputs.artifact-ids }}
       skip-decompress: ${{ steps.plan.outputs.skip-decompress }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.9.9
       - name: Decide whether to prepare or publish
@@ -49,16 +50,22 @@ jobs:
     # This name records the request and retry baseline before the API call.
     name: ${{ needs.plan.outputs.preparation-name }}
     needs: plan
-    if: contains(fromJSON('["dispatch", "retry", "resume"]'), needs.plan.outputs.action)
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       needs.plan.outputs.action == 'resume') ||
+      (github.event_name != 'workflow_run' &&
+       contains(fromJSON('["dispatch", "retry"]'), needs.plan.outputs.action))
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.9.9
       - name: Request preparation and release the runner
@@ -73,6 +80,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.action == 'publish' && github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       SOURCE_COMMIT: ${{ needs.plan.outputs.commit }}
     permissions:
@@ -81,17 +89,17 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
 
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.9.9
 
       - name: Download the prepared artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
           run-id: ${{ needs.plan.outputs.run-id }}
@@ -108,7 +116,7 @@ jobs:
           deno run --frozen -A .github/scripts/read-release-info.ts "$SOURCE_COMMIT" release-artifacts
 
       - name: Attest release artifacts
-        uses: actions/attest-build-provenance@v4.1.0
+        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
         with:
           subject-path: release-artifacts/*.zip
 
@@ -125,15 +133,14 @@ jobs:
       - name: Publish ${{ steps.version.outputs.tag }}
         id: release
         continue-on-error: true
-        uses: ncipollo/release-action@v1.21.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          generateReleaseNotes: true
-          immutableCreate: true
-          tag: ${{ steps.version.outputs.tag }}
-          commit: ${{ needs.plan.outputs.commit }}
-          artifactErrorsFailBuild: true
-          artifacts: release-artifacts/*.zip
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$RELEASE_TAG" release-artifacts/*.zip \
+            --verify-tag --target "$SOURCE_COMMIT" --title "$RELEASE_TAG" --generate-notes
 
       - name: Rollback release tag after upload failure
         if: steps.release.outcome == 'failure'

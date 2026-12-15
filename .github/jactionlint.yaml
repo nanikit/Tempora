@@ -1,1 +1,2 @@
-profile: correctness
+rules:
+  dangerous-triggers: warn

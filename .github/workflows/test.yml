@@ -71,6 +71,7 @@ jobs:
   test:
     name: Test
     runs-on: windows-latest
+    timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
@@ -79,11 +80,11 @@ jobs:
       SOURCE_COMMIT: ${{ inputs.commit || github.sha }}
     steps:
       - name: Checkout source ${{ inputs.commit || github.sha }}
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ inputs.commit || github.sha }}
 
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.9.9
 
@@ -101,7 +102,7 @@ jobs:
         run: deno run --frozen -A .github/scripts/prepare-artifacts.ts "$SOURCE_COMMIT"
 
       - if: steps.reuse.outputs.test-passed != 'true'
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 8.0.x
 
@@ -147,18 +148,19 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       GODOT_VERSION: 4.6.3-stable
       SOURCE_COMMIT: ${{ needs.test.outputs.commit }}
       BUILD_VERSION: ${{ needs.test.outputs.version }}
     steps:
       - name: Checkout tested source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.test.outputs.commit }}
           fetch-depth: 0
 
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.9.9
 
@@ -168,7 +170,7 @@ jobs:
 
       - name: Export
         id: export
-        uses: firebelley/godot-export@v8.0.0
+        uses: firebelley/godot-export@615a6f7afc22d6266bf55c17748fb07447e8bdab # v8.0.0
         with:
           godot_executable_download_url: https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_mono_linux_x86_64.zip
           godot_export_templates_download_url: https://github.com/godotengine/godot/releases/download/${{ env.GODOT_VERSION }}/Godot_v${{ env.GODOT_VERSION }}_mono_export_templates.tpz
@@ -184,7 +186,7 @@ jobs:
         run: bash .github/scripts/package-artifacts.sh "$ARCHIVE_DIRECTORY"
 
       - name: Upload Windows archive
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Tempora-v${{ env.BUILD_VERSION }}-Windows.zip
           path: ${{ steps.artifacts.outputs.directory }}/Tempora-v${{ env.BUILD_VERSION }}-Windows.zip
@@ -193,7 +195,7 @@ jobs:
           overwrite: true
 
       - name: Upload Linux archive
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Tempora-v${{ env.BUILD_VERSION }}-Linux.zip
           path: ${{ steps.artifacts.outputs.directory }}/Tempora-v${{ env.BUILD_VERSION }}-Linux.zip
@@ -202,7 +204,7 @@ jobs:
           overwrite: true
 
       - name: Upload macOS archive
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Tempora-v${{ env.BUILD_VERSION }}-macOS.zip
           path: ${{ steps.artifacts.outputs.directory }}/Tempora-v${{ env.BUILD_VERSION }}-macOS.zip
@@ -211,7 +213,7 @@ jobs:
           overwrite: true
 
       - name: Upload build metadata
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-info.json
           path: ${{ steps.artifacts.outputs.directory }}/build-info.json
