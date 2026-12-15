@@ -1,7 +1,7 @@
 {
   "tasks": {
     "check": "deno fmt --check && deno lint && deno check --frozen .github/scripts/*.ts scripts/*.ts Tests/*.test.ts",
-    "test": "deno test --frozen --allow-read --allow-write --allow-env Tests/*.test.ts"
+    "test": "deno test --frozen --allow-read --allow-write --allow-env --allow-run=git,dotnet Tests/*.test.ts"
   },
   "fmt": {
     "include": ["deno.json", ".github/scripts/", "scripts/", "Tests/*.ts"]
