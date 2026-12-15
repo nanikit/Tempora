@@ -1,19 +1,11 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { join } from "@std/path/join";
-import { findTestResult } from "../.github/scripts/find-test-result.ts";
 import { prepareArtifacts } from "../.github/scripts/prepare-artifacts.ts";
 import { readReleaseInfo } from "../.github/scripts/read-release-info.ts";
 import { exportGame } from "../scripts/export.ts";
 import { release } from "../scripts/release.ts";
 
-import {
-  otherSha,
-  outputs,
-  repository,
-  run,
-  scenario,
-  sourceSha,
-} from "./release-boundary.ts";
+import { otherSha, outputs, scenario, sourceSha } from "./release-boundary.ts";
 
 scenario(
   "Published versions are skipped and app and export versions stay aligned",
@@ -65,50 +57,6 @@ scenario(
 );
 
 scenario(
-  "Repeated preparation reuses successful tests from a previous run",
-  async (boundary) => {
-    boundary.runs([], [run(10, {
-      event: "workflow_dispatch",
-      conclusion: "failure",
-      head_sha: otherSha,
-      display_title: `Test ${sourceSha}`,
-    })]);
-    boundary.jobs(10, [{ id: 101, name: "gdUnit4", conclusion: "success" }]);
-    await findTestResult(repository, sourceSha, { currentRunId: 20 });
-    assertEquals(await outputs(), "test-passed=true\nrun-id=10\n");
-  },
-);
-
-scenario(
-  "Packaging retries retain successful tests from an earlier attempt",
-  async (boundary) => {
-    boundary.runs([run(10, { conclusion: "failure", run_attempt: 2 })]);
-    boundary.jobs(10, [
-      { id: 101, name: "Test", conclusion: "success" },
-      { id: 102, name: "Export Game", conclusion: "failure" },
-      { id: 103, name: "Export Game", conclusion: "cancelled" },
-    ]);
-    await findTestResult(repository, sourceSha, { currentRunId: 20 });
-    assertEquals(await outputs(), "test-passed=true\nrun-id=10\n");
-  },
-);
-
-scenario(
-  "Workflow reruns retain tests passed in an earlier attempt of the same run",
-  async (boundary) => {
-    boundary.runs([
-      run(10, { status: "in_progress", conclusion: null, run_attempt: 2 }),
-    ]);
-    boundary.jobs(10, [
-      { id: 101, name: "Test", conclusion: "success" },
-      { id: 104, name: "Test", conclusion: null },
-    ]);
-    await findTestResult(repository, sourceSha, { currentRunId: 10 });
-    assertEquals(await outputs(), "test-passed=true\nrun-id=10\n");
-  },
-);
-
-scenario(
   "Publication verifies the source and leaves prepared archives unchanged",
   async () => {
     await seedRelease();
@@ -145,29 +93,6 @@ scenario(
     );
     assertEquals(await archiveBytes(), before);
     assertEquals((await readInfo()).version, "1.5.4");
-  },
-);
-
-scenario(
-  "The current first attempt and runs for other commits are not reused",
-  async (boundary) => {
-    boundary.runs([
-      run(10),
-      run(11, { head_sha: otherSha }),
-      run(12, { head_branch: "feature" }),
-    ], [
-      run(13, {
-        event: "workflow_dispatch",
-      }),
-    ]);
-    boundary.jobs(13, [{
-      id: 101,
-      name: "Test",
-      conclusion: "success",
-      steps: [{ name: `Checkout source ${otherSha}` }],
-    }]);
-    await findTestResult(repository, sourceSha, { currentRunId: 10 });
-    await assertRejects(outputs, Deno.errors.NotFound);
   },
 );
 

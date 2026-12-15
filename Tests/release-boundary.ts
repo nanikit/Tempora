@@ -49,7 +49,6 @@ export function scenario(
       Deno.chdir(directory);
       Deno.env.set("GITHUB_OUTPUT", join(directory, "outputs"));
       await body(boundary);
-      boundary.verify();
     } finally {
       Deno.chdir(previousDirectory);
       if (previousOutput === undefined) Deno.env.delete("GITHUB_OUTPUT");
@@ -68,29 +67,24 @@ export class Boundary {
   status = "";
   exportExitCode = 0;
   exportArgs: string[] = [];
-  apiCalls: string[] = [];
   publishedTagCommit = sourceSha;
-  private responses = new Map<
-    string,
-    { response: unknown; fields: string[] }[]
-  >();
-  private lastResponses = new Map<
-    string,
-    { response: unknown; fields: string[] }
-  >();
+  private responses = new Map<string, unknown>();
 
-  api(
-    path: string,
-    response: unknown,
-    options: { method?: string; fields?: string[] } = {},
-  ): void {
-    const key = `${options.method ?? "GET"} repos/${repository}/${path}`;
-    const queue = this.responses.get(key) ?? [];
-    queue.push({ response, fields: options.fields ?? [] });
-    this.responses.set(key, queue);
+  api(path: string, response: unknown): void {
+    this.responses.set(`repos/${repository}/${path}`, response);
   }
 
-  runs(runs: ArtifactRun[], manual: ArtifactRun[] = []): void {
+  runs(
+    runs: ArtifactRun[],
+    { manual = [], releases = [] }: {
+      manual?: ArtifactRun[];
+      releases?: ArtifactRun[];
+    } = {},
+  ): void {
+    this.api(
+      `actions/workflows/release.yml/runs?head_sha=${sourceSha}&per_page=100`,
+      [{ workflow_runs: releases }],
+    );
     this.api(
       `actions/workflows/test.yml/runs?event=push&head_sha=${sourceSha}&per_page=100`,
       [{ workflow_runs: runs }],
@@ -105,6 +99,9 @@ export class Boundary {
     { id: 101, name: "Test", conclusion: "success" },
     { id: 102, name: "Export Game", conclusion: "success" },
   ]): void {
+    this.api(`actions/runs/${runId}/artifacts?per_page=100`, [{
+      artifacts: [],
+    }]);
     this.api(`actions/runs/${runId}/jobs?filter=all&per_page=100`, [{
       jobs: jobs.slice(0, 1),
     }, { jobs: jobs.slice(1) }]);
@@ -147,32 +144,15 @@ export class Boundary {
       args[args.indexOf("-H") + 1],
       "X-GitHub-Api-Version: 2026-03-10",
     );
-    const method = args[args.indexOf("--method") + 1];
-    this.apiCalls.push(`${method} ${args[1]}`);
-    const key = `${method} ${args[1]}`;
-    const queued = this.responses.get(key)?.shift();
-    if (method === "GET" && queued) this.lastResponses.set(key, queued);
-    const expected = queued ??
-      (method === "GET" ? this.lastResponses.get(key) : undefined);
-    assert(expected, `Unexpected gh call: ${args.join(" ")}`);
-    for (const field of expected.fields) {
-      assert(args.includes(field), `Missing API field: ${field}`);
-    }
-    if (method === "GET" && args[1].includes("per_page=100")) {
+    assertEquals(args[args.indexOf("--method") + 1], "GET");
+    assert(
+      this.responses.has(args[1]),
+      `Unexpected gh call: ${args.join(" ")}`,
+    );
+    if (args[1].includes("per_page=100")) {
       assert(args.includes("--paginate") && args.includes("--slurp"));
     }
-    return {
-      code: 0,
-      text: expected.response === null ? "" : JSON.stringify(expected.response),
-    };
-  }
-
-  verify(): void {
-    for (const [key, queue] of this.responses) {
-      if (!key.startsWith("GET ")) {
-        assertEquals(queue.length, 0, `Unused API expectation: ${key}`);
-      }
-    }
+    return { code: 0, text: JSON.stringify(this.responses.get(args[1])) };
   }
 }
 

@@ -48,6 +48,15 @@ on:
       - "export_presets.cfg"
       - "mise.toml"
       - "project.godot"
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        required: true
+    outputs:
+      run-id:
+        description: Run with the prepared downloads
+        value: ${{ jobs.plan.outputs.run-id }}
   workflow_dispatch:
     inputs:
       commit:
@@ -61,6 +70,7 @@ on:
 
 concurrency:
   group: test-${{ inputs.commit || github.sha }}
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -68,7 +78,34 @@ permissions:
   actions: read
 
 jobs:
+  plan:
+    name: Check for prepared downloads
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      action: ${{ steps.plan.outputs.action }}
+      run-id: ${{ steps.plan.outputs.run-id }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: 2.9.9
+      - name: Choose tests and downloads
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ inputs.commit || github.sha }}
+          RELEASE: ${{ inputs.release }}
+        run: deno run --frozen -A .github/scripts/plan-preparation.ts
+
   test:
+    needs: plan
+    if: >-
+      !cancelled() && (github.event_name == 'pull_request' ||
+      needs.plan.outputs.action == 'test' || needs.plan.outputs.action == 'export')
     name: Test
     runs-on: windows-latest
     timeout-minutes: 20
@@ -88,26 +125,20 @@ jobs:
         with:
           deno-version: 2.9.9
 
-      - name: Check for successful tests on this commit
-        id: reuse
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: deno run --frozen -A .github/scripts/find-test-result.ts "$GITHUB_REPOSITORY" "$SOURCE_COMMIT" "$GITHUB_RUN_ID"
-
       - name: Resolve build version
         id: version
         shell: bash
-        run: deno run --frozen -A .github/scripts/prepare-artifacts.ts "$SOURCE_COMMIT"
+        env:
+          BUILD_VERSION: ${{ needs.plan.outputs.version }}
+        run: deno run --frozen -A .github/scripts/prepare-artifacts.ts "$SOURCE_COMMIT" ${BUILD_VERSION:+"$BUILD_VERSION"}
 
-      - if: steps.reuse.outputs.test-passed != 'true'
+      - if: needs.plan.outputs.action != 'export'
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 8.0.x
 
       - name: Install Godot Mono
-        if: steps.reuse.outputs.test-passed != 'true'
+        if: needs.plan.outputs.action != 'export'
         id: godot
         shell: pwsh
         run: |
@@ -128,32 +159,35 @@ jobs:
           "godot_bin=$($godot.FullName)" >> $env:GITHUB_OUTPUT
 
       - name: Test
-        if: steps.reuse.outputs.test-passed != 'true'
+        if: needs.plan.outputs.action != 'export'
         shell: pwsh
         run: dotnet run --project tools/StartupSmoke/StartupSmoke.csproj -- test "${{ steps.godot.outputs.godot_bin }}"
 
       - name: Verify artifact preparation and reuse
-        if: steps.reuse.outputs.test-passed != 'true'
+        if: needs.plan.outputs.action != 'export'
         shell: bash
         run: |
           deno task check
           deno task test
 
       - name: Verify startup capture isolation
-        if: steps.reuse.outputs.test-passed != 'true'
+        if: needs.plan.outputs.action != 'export'
         run: dotnet test tools/StartupSmoke.Tests/StartupSmoke.Tests.csproj
 
   export_game:
     name: Upload
-    needs: test
-    if: github.event_name != 'pull_request'
+    needs: [plan, test]
+    if: github.event_name != 'pull_request' && !(inputs.release && needs.plan.outputs.action == 'export')
+    continue-on-error: ${{ inputs.release == true }}
+    outputs:
+      uploaded: ${{ steps.metadata.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
+    env: &build
       GODOT_VERSION: 4.6.3-stable
       SOURCE_COMMIT: ${{ needs.test.outputs.commit }}
       BUILD_VERSION: ${{ needs.test.outputs.version }}
-    steps:
+    steps: &upload
       - name: Checkout tested source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -164,7 +198,7 @@ jobs:
         with:
           deno-version: 2.9.9
 
-      - name: Apply the fixed build version
+      - name: Apply build version ${{ env.BUILD_VERSION }}
         shell: bash
         run: deno run --frozen -A .github/scripts/prepare-artifacts.ts "$SOURCE_COMMIT" "$BUILD_VERSION"
 
@@ -213,6 +247,7 @@ jobs:
           overwrite: true
 
       - name: Upload build metadata
+        id: metadata
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-info.json
@@ -220,3 +255,14 @@ jobs:
           archive: false
           if-no-files-found: error
           overwrite: true
+
+  retry:
+    name: Retry upload
+    needs: [plan, test, export_game]
+    if: >-
+      !cancelled() && inputs.release && needs.test.result == 'success' &&
+      (needs.plan.outputs.action == 'export' || !needs.export_game.outputs.uploaded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: *build
+    steps: *upload

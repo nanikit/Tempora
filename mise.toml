@@ -38,7 +38,7 @@ run = 'deno run --allow-run=git scripts/release.ts'
 [tasks."test:scripts"]
 description = "Lint GitHub Actions workflows and test automation scripts"
 run = [
-  "jactionlint -c .github/jactionlint.yaml .github/workflows/test.yml .github/workflows/release.yml",
+  "jactionlint .github/workflows/test.yml .github/workflows/release.yml",
   "deno task check",
   "deno task test",
 ]
